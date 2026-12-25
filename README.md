@@ -46,6 +46,10 @@ The messages between the browser and the bridge are listed at the top of `sessio
 
 Copies share nothing, so more copies carry more sessions. Scale on `larakube_bridge_sessions_open`. Set the pod's grace period longer than `BRIDGE_DRAIN_SECONDS`.
 
+## Run it
+
+`deploy/example.yaml` runs two copies beside LaraKube Cloud, behind their own host name. Only `/terminal` is public; `/metrics` and the health checks stay inside the cluster.
+
 ## Develop
 
 ```sh

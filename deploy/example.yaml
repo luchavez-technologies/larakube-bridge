@@ -1,0 +1,114 @@
+# An example of running the bridge beside LaraKube Cloud. Change the namespace, the host names and
+# the image tag, and create the Secret `larakube-bridge` with the key `token` yourself: it must hold
+# the same value as LaraKube Cloud's LARAKUBE_BRIDGE_TOKEN.
+#
+# LaraKube Cloud then needs:
+#   LARAKUBE_BRIDGE_URL=wss://cloud-terminal.example.com/terminal
+#   LARAKUBE_BRIDGE_TOKEN=<the same token>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: larakube-bridge
+  labels:
+    app.kubernetes.io/name: larakube-bridge
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: larakube-bridge
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: larakube-bridge
+    spec:
+      # Longer than BRIDGE_DRAIN_SECONDS, so open terminals get to end by themselves.
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bridge
+          image: ghcr.io/luchavez-technologies/larakube-bridge:main
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: BRIDGE_CLOUD_URL
+              value: http://web.cloud.svc.cluster.local
+            - name: BRIDGE_ALLOWED_ORIGINS
+              value: cloud.example.com
+            - name: BRIDGE_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: larakube-bridge
+                  key: token
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: larakube-bridge
+spec:
+  selector:
+    app.kubernetes.io/name: larakube-bridge
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: larakube-bridge
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: larakube-bridge
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: larakube-bridge
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+spec:
+  rules:
+    - host: cloud-terminal.example.com
+      http:
+        paths:
+          - path: /terminal
+            pathType: Exact
+            backend:
+              service:
+                name: larakube-bridge
+                port:
+                  number: 8080
